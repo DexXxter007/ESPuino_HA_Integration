@@ -1,6 +1,5 @@
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers.typing import DiscoveryInfoType, ConfigType
 from typing import Any, Dict, Optional
 
 import logging

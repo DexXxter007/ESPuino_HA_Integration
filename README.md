@@ -29,7 +29,6 @@ This custom integration lets you control ESPuino via MQTT and monitor its status
 - Display current track information via MQTT
 - Control lock, sleep timer, and other functions
 - UI integration via Config Flow
-- Compatible with Home Assistant 2023.x+
 
 ---
 
@@ -43,18 +42,24 @@ This custom integration lets you control ESPuino via MQTT and monitor its status
 
 ## 🚀 Installation
 
-### Via HACS (recommended)
+### Home Assistant Marketplace (2026.11 and later)
+
+1. Open **Settings → Marketplace** and select **Add from link**. Connect GitHub if prompted.
+2. Paste `https://github.com/DexXxter007/ESPuino_HA_Integration` and choose **Integration**.
+3. Install **ESPuino**, then restart Home Assistant and follow the setup steps below.
+
+### Via HACS (older installations)
 
 1. Open HACS → **Integrations** → Three-dot menu → **Custom repositories**
 2. Add the repository: `https://github.com/DexXxter007/ESPuino_HA_Integration`
 3. Category: `Integration`
-4. After adding, search for `ESPuino Integration` in HACS and install it
+4. After adding, search for `ESPuino` in HACS and install it
 5. Restart Home Assistant
 
 ### Manual Installation
 
-1. Download the [ZIP archive](https://github.com/DexXxter007/ESPuino_HA_Integration/archive/refs/heads/main.zip)
-2. Extract it into:  
+1. Download **Source code (zip)** from the [latest release](https://github.com/DexXxter007/ESPuino_HA_Integration/releases/latest)
+2. Extract the archive and copy only the contents of `custom_components/espuino/` into
    `<config>/custom_components/espuino/`
 3. Restart Home Assistant
 
@@ -65,7 +70,7 @@ This custom integration lets you control ESPuino via MQTT and monitor its status
 After restarting Home Assistant:
 
 1. Go to **Settings → Devices & Services → Add Integration**
-2. Search for **ESPuino Integration**
+2. Search for **ESPuino**
 3. Enter a Name manually (check your device-id in the webserver), 
 4. You're done – entities will be created automatically
 
