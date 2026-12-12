@@ -45,7 +45,7 @@ This custom integration lets you control ESPuino via MQTT and monitor its status
 ### Home Assistant Marketplace (2026.11 and later)
 
 1. Open **Settings → Marketplace** and select **Add from link**. Connect GitHub if prompted.
-2. Paste `https://github.com/DexXxter007/ESPuino_HA_Integration` and choose **Integration**.
+2. Paste `https://github.com/DexXxter007/ESPuino_HA_Integration` and select **Add**.
 3. Install **ESPuino**, then restart Home Assistant and follow the setup steps below.
 
 ### Via HACS (older installations)
@@ -131,6 +131,10 @@ Once set up, the following entities will be available:
 ---
 
 ## 🗒️ Changelog
+
+### v2.0.1
+- Added Marketplace installation metadata, a local icon, and automated validation.
+- Updated setup translations and installation instructions.
 
 ### v1.0.0
 - Initial release with media player support and MQTT integration

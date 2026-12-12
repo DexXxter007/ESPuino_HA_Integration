@@ -6,7 +6,8 @@
         "description": "Bitte gib die Details für deinen ESPuino ein.",
         "data": {
           "device_name": "MQTT Gerätename (ID) Standard: ESPuino-XXXXXX",
-          "friendly_name": "Anzeigename in Home Assistant"
+          "friendly_name": "Anzeigename in Home Assistant",
+          "topic_prefix": "Topic-Präfix (z. B. media/ESP32)"
         }
       }
     },
@@ -25,6 +26,10 @@
           "friendly_name": "Anzeigename in Home Assistant"
         }
       }
+    },
+    "error": {
+      "already_configured": "Ein ESPuino mit diesem Gerätenamen ist bereits konfiguriert.",
+      "unknown": "Unbekannter Fehler"
     }
   }
 }

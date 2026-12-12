@@ -1,6 +1,7 @@
 {
   "domain": "espuino",
   "name": "ESPuino",
+  "categories": ["media_entertainment.speakers_audio"],
   "codeowners": [
     "@DexXxter007"
   ],
