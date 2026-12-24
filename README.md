@@ -26,6 +26,7 @@ This custom integration lets you control ESPuino via MQTT and monitor its status
 ## 🔧 Features
 
 - Media control (play, pause, next/previous track, volume)
+- Play URLs, text-to-speech and Home Assistant media on the ESPuino (`media_player.play_media`), also as a player in Music Assistant
 - Display current track information via MQTT
 - Control lock, sleep timer, and other functions
 - UI integration via Config Flow
@@ -37,6 +38,7 @@ This custom integration lets you control ESPuino via MQTT and monitor its status
 - A running MQTT broker
 - A properly configured [ESPuino](https://github.com/biologist79/ESPuino) device with MQTT enabled
 - Home Assistant with MQTT integration set up
+- For `play_media`: Home Assistant must reach the web server of the ESPuino (port 80), and the ESPuino must be switched on. URLs can have up to 254 characters
 
 ---
 
