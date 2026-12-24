@@ -1,14 +1,25 @@
 # custom_components/espuino/media_player.py
+import asyncio
+import ipaddress
 import logging
+from typing import Any
 
+import aiohttp
+
+from homeassistant.components import media_source
 from homeassistant.components.media_player import (
+    BrowseMedia,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState, # Ab HA 2025.1, vorher STATE_... direkt
+    async_process_play_media_url,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from .const import (
     # Deine Cmnd-Topics
@@ -19,6 +30,14 @@ from .const import (
     STATE_SUFFIX_TRACK, # Hinzugefügt
     STATE_SUFFIX_LOUDNESS,
     STATE_SUFFIX_PLAYBACK_STATE, # Jetzt aus const.py
+    STATE_SUFFIX_CURRENT_IP,
+    STATE_SUFFIX_PLAYMODE,
+    HTTP_PLAY_PATH,
+    HTTP_TIMEOUT,
+    MAX_MEDIA_URL_LENGTH,
+    PLAYMODE_NO_PLAYLIST,
+    PLAYMODE_WEBSTREAM,
+    STOP_TIMEOUT,
 )
 from .entity import EspuinoMqttEntity # Deine Basis-Entität
 
@@ -56,7 +75,19 @@ async def async_setup_entry(
     async_add_entities([player])
 
 
-class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity):
+class EspuinoStoredData(ExtraStoredData):
+    """Data that has to survive a restart of Home Assistant."""
+
+    def __init__(self, ip_address: str | None) -> None:
+        """Initialize the stored data."""
+        self.ip_address = ip_address
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the data as a JSON serializable dict."""
+        return {"ip_address": self.ip_address}
+
+
+class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity, RestoreEntity):
     """Representation of an ESPuino Media Player."""
 
     _attr_supported_features = (
@@ -67,6 +98,8 @@ class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity):
         | MediaPlayerEntityFeature.PREVIOUS_TRACK
         | MediaPlayerEntityFeature.VOLUME_SET
         | MediaPlayerEntityFeature.TURN_OFF  # <--- HIER HINZUFÜGEN
+        | MediaPlayerEntityFeature.PLAY_MEDIA
+        | MediaPlayerEntityFeature.BROWSE_MEDIA
     )
 
     def __init__(self, entry: ConfigEntry):
@@ -90,10 +123,32 @@ class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity):
         self._topic_loudness_cmnd = TOPIC_LOUDNESS_CMND # Suffix
         self._topic_sleep_cmnd = TOPIC_SLEEP_CMND # Suffix für den Ausschalt-Befehl
 
+        # Needed for play_media, which goes to the web server of the ESPuino
+        self._ip_address: str | None = None
+        self._stopped = asyncio.Event()
+
+    @property
+    def extra_restore_state_data(self) -> EspuinoStoredData:
+        """Remember the IP address: the ESPuino only reports it when it connects to the broker."""
+        return EspuinoStoredData(self._ip_address)
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to MQTT events."""
         await super().async_added_to_hass() # Ruft ggf. Basis-Logik auf
+
+        if (stored := await self.async_get_last_extra_data()) is not None:
+            self._set_ip_address(stored.as_dict().get("ip_address"))
+
+        @callback
+        def ip_address_message_received(msg):
+            """Handle the IP address reported by the ESPuino."""
+            self._set_ip_address(msg.payload)
+
+        @callback
+        def playmode_message_received(msg):
+            """Detect the end of a playlist, which is only reported as playmode 0 (not as "idle")."""
+            if msg.payload == str(PLAYMODE_NO_PLAYLIST):
+                self._update_state(HA_STATE_IDLE)
 
         @callback
         def playback_state_message_received(msg):
@@ -211,9 +266,24 @@ class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity):
         await self.async_subscribe_to_topic(self._state_suffix_track, track_state_message_received)
         await self.async_subscribe_to_topic(self._state_suffix_loudness, loudness_state_message_received)
         await self.async_subscribe_to_topic(self._state_suffix_playback_state, playback_state_message_received)
+        await self.async_subscribe_to_topic(STATE_SUFFIX_CURRENT_IP, ip_address_message_received)
+        await self.async_subscribe_to_topic(STATE_SUFFIX_PLAYMODE, playmode_message_received)
+
+    @callback
+    def _set_ip_address(self, value: str | None) -> None:
+        """Store the IP address if it is a usable one."""
+        try:
+            address = ipaddress.IPv4Address((value or "").strip())
+        except ValueError:
+            return
+        if not address.is_unspecified:
+            self._ip_address = str(address)
 
     def _update_state(self, new_state: MediaPlayerState | None):
         """Update player state and associated metadata."""
+        if new_state == HA_STATE_IDLE:
+            self._stopped.set()
+
         state_changed = False
         if new_state is not None and self._attr_state != new_state:
             self._attr_state = new_state
@@ -266,6 +336,9 @@ class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity):
 
     async def async_media_play(self) -> None:
         """Send play command."""
+        # The ESPuino only knows a toggle, so don't pause a player that is already playing
+        if self._attr_state == HA_STATE_PLAYING:
+            return
         await self.async_publish_mqtt(self._topic_track_control_cmnd, "3") # 3 = Play/Pause
         # Optimistisch den Status setzen oder auf Bestätigung via MQTT warten
         # self._attr_state = HA_STATE_PLAYING
@@ -273,13 +346,25 @@ class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity):
 
     async def async_media_pause(self) -> None:
         """Send pause command."""
+        if self._attr_state == HA_STATE_PAUSED:
+            return
         await self.async_publish_mqtt(self._topic_track_control_cmnd, "3") # 3 = Play/Pause
         # self._attr_state = HA_STATE_PAUSED
         # self.async_write_ha_state()
 
     async def async_media_stop(self) -> None:
         """Send stop command."""
+        was_active = self._attr_state in (HA_STATE_PLAYING, HA_STATE_PAUSED)
+        self._stopped.clear()
         await self.async_publish_mqtt(self._topic_track_control_cmnd, "1") # 1 = Stop
+        if was_active:
+            # play_media goes directly to the ESPuino and could overtake the stop command, which
+            # would then stop the new stream. So wait until the ESPuino has confirmed the stop.
+            try:
+                async with asyncio.timeout(STOP_TIMEOUT):
+                    await self._stopped.wait()
+            except TimeoutError:
+                _LOGGER.debug("No confirmation of the stop command from %s", self._device_name)
         # self._attr_state = HA_STATE_IDLE
         # self.async_write_ha_state()
 
@@ -297,6 +382,47 @@ class EspuinoMediaPlayer(EspuinoMqttEntity, MediaPlayerEntity):
         # Optional: Status direkt setzen, falls keine Rückmeldung per MQTT kommt
         self._attr_state = HA_STATE_OFF
         self.async_write_ha_state()
+
+    async def async_browse_media(
+        self, media_content_type: str | None = None, media_content_id: str | None = None
+    ) -> BrowseMedia:
+        """Browse the audio files of the Home Assistant media sources."""
+        return await media_source.async_browse_media(
+            self.hass,
+            media_content_id,
+            content_filter=lambda item: item.media_content_type.startswith("audio/"),
+        )
+
+    async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
+        """Play a URL or a media source item as a web stream."""
+        if media_source.is_media_source_id(media_id):
+            item = await media_source.async_resolve_media(self.hass, media_id, self.entity_id)
+            media_id = item.url
+        url = async_process_play_media_url(self.hass, media_id)
+
+        if not url.startswith(("http://", "https://")):
+            raise HomeAssistantError("ESPuino can only play http(s) URLs")
+        if len(url.encode()) > MAX_MEDIA_URL_LENGTH:
+            raise HomeAssistantError(
+                f"The URL is too long for the ESPuino (at most {MAX_MEDIA_URL_LENGTH} bytes)"
+            )
+        if self._ip_address is None:
+            raise HomeAssistantError(
+                "The IP address of the ESPuino is not known yet. "
+                "It is reported when the ESPuino connects to the MQTT broker, so restart it once"
+            )
+
+        try:
+            async with async_get_clientsession(self.hass).post(
+                f"http://{self._ip_address}{HTTP_PLAY_PATH}",
+                params={"path": url, "playmode": str(PLAYMODE_WEBSTREAM)},
+                timeout=aiohttp.ClientTimeout(total=HTTP_TIMEOUT),
+            ) as response:
+                response.raise_for_status()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(
+                f"Could not start playback on the ESPuino at {self._ip_address}: {err!r}"
+            ) from err
 
     # Weitere Methoden wie async_mute_volume, async_select_source etc.
     # müssten implementiert werden, wenn _attr_supported_features dies anzeigt.

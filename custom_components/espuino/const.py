@@ -37,3 +37,11 @@ TOPIC_SLEEP_TIMER_CMND = "sleep_timer"
 TOPIC_LOCK_CONTROLS_CMND = "lock_controls"
 TOPIC_REPEAT_MODE_CMND = "repeatmode"
 TOPIC_LED_BRIGHTNESS_CMND = "led_brightness" # command to set led brightness
+
+# --- HTTP interface of the ESPuino (used by play_media) ---
+HTTP_PLAY_PATH = "/exploreraudio"
+HTTP_TIMEOUT = 10 # seconds
+STOP_TIMEOUT = 2 # seconds to wait for the confirmation of a stop command
+PLAYMODE_NO_PLAYLIST = 0 # NO_PLAYLIST in values.h of the firmware
+PLAYMODE_WEBSTREAM = 8 # WEBSTREAM in values.h of the firmware
+MAX_MEDIA_URL_LENGTH = 254 # size of the playlist request buffer in the firmware, without the trailing zero
